@@ -25,7 +25,12 @@ BEGIN
     our $timer_id = 0;
     sub import {}
     sub get_irssi_dir { $dir }
-    sub print { push @printed, $_[0] }
+    sub print {
+        my $text = $_[0];
+        # Model literal percent signs and numeric color codes in encoded URLs.
+        $text =~ s/%([%0-7])/$1 eq '%' ? '%' : ''/ge;
+        push @printed, $text;
+    }
     sub command_bind { $bindings{$_[0]} = $_[1] }
     sub active_win { bless {}, 'TestWindow' }
     sub channels { @channels }
@@ -131,8 +136,15 @@ like($Irssi::printed[0], qr/authorize first/, 'unauthorized account reported loc
 is(scalar @requests, 0, 'no anonymous playback request');
 
 reset_io();
+notice('encoded %3A%2F%2F and 100%');
+is($Irssi::printed[0], 'Spotify: encoded %3A%2F%2F and 100%',
+    'local notices preserve literal percent signs through Irssi formatting');
+
+reset_io();
 my $url = start_auth();
 my %auth = $url->query_form;
+like($url->as_string, qr/redirect_uri=http%3A%2F%2F127\.0\.0\.1%3A8888%2Fcallback/,
+    'displayed authorization URL preserves all redirect URI percent escapes');
 is($auth{scope}, 'user-read-currently-playing', 'minimal playback scope');
 is($auth{redirect_uri}, 'http://127.0.0.1:8888/callback', 'loopback redirect URI');
 is($auth{code_challenge_method}, 'S256', 'PKCE SHA-256 requested');

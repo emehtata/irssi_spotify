@@ -14,7 +14,7 @@ use MIME::Base64 qw(encode_base64);
 use Fcntl qw(O_RDONLY O_NOFOLLOW S_ISREG S_ISDIR);
 use File::Temp qw(tempfile);
 
-$VERSION = '1.0';
+$VERSION = '1.0.1';
 %IRSSI = (
     authors     => 'Niko Runtti, GitHub Copilot',
     name        => 'Spotify now playing',
@@ -39,7 +39,9 @@ my %retry_after;
 
 sub notice
 {
-    Irssi::print("Spotify: $_[0]");
+    my $text = $_[0];
+    $text =~ s/%/%%/g;
+    Irssi::print("Spotify: $text");
 }
 
 sub show_help

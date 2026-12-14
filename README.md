@@ -71,6 +71,22 @@ aware that commands can remain in input history or logs; protect those too.
 The verifier and state stay in memory, so unloading/restarting during setup
 requires a new `/spotify auth` invocation. A callback is consumed once.
 
+### `redirect_uri: Unsafe`
+
+If the browser URL contains `redirect_uri=httpAFF127...` instead of
+`redirect_uri=http%3A%2F%2F127...`, Irssi consumed the URL's percent escapes
+as color codes. Version 1.0.1 escapes literal percent signs when printing.
+Copy the updated script into your Irssi scripts directory, then run:
+
+```text
+/script unload spotify
+/script load spotify.pl
+/spotify auth <client_id>
+```
+
+Use the newly printed URL, not the old one. Keep the registered redirect URI
+as `http://127.0.0.1:8888/callback`; no HTTPS callback server is needed.
+
 Tokens are stored in `spotify/tokens.json` under Irssi's configuration directory
 (normally `~/.irssi/spotify/tokens.json`), **not in this repository**.
 The directory must be owner-only (0700), and the token file is saved atomically
