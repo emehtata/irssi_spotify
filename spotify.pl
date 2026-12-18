@@ -14,13 +14,13 @@ use MIME::Base64 qw(encode_base64);
 use Fcntl qw(O_RDONLY O_NOFOLLOW S_ISREG S_ISDIR);
 use File::Temp qw(tempfile);
 
-$VERSION = '1.0.1';
+$VERSION = '1.1.0';
 %IRSSI = (
     authors     => 'Niko Runtti, GitHub Copilot',
     name        => 'Spotify now playing',
     description => 'Announces Spotify playback using OAuth PKCE',
     license     => 'LicenseRef-OpAiGenerated',
-    changed     => '2026-12-14',
+    changed     => '2026-12-18',
     commands    => 'spotify np nplink',
 );
 
