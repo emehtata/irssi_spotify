@@ -143,42 +143,36 @@ sub load_tokens
     return unless -e $token_dir || -l $token_dir;
     return unless private_directory();
     return unless -e $token_file || -l $token_file;
-    unless (sysopen(my $file, $token_file, O_RDONLY | O_NOFOLLOW))
+    sysopen(my $file, $token_file, O_RDONLY | O_NOFOLLOW)
+        or do { notice("cannot open token file: $!"); return };
+    my @stat = stat $file;
+    unless (@stat && S_ISREG($stat[2]) && $stat[4] == $<
+        && ($stat[2] & 077) == 0 && $stat[7] <= 65536)
     {
-        notice("cannot open token file: $!");
+        close $file;
+        notice('token file must be a private, owner-only regular file (mode 0600).');
         return;
     }
-    else
+    local $/;
+    my $json = <$file>;
+    unless (defined $json && close($file))
     {
-        my @stat = stat $file;
-        unless (@stat && S_ISREG($stat[2]) && $stat[4] == $<
-            && ($stat[2] & 077) == 0 && $stat[7] <= 65536)
-        {
-            close $file;
-            notice('token file must be a private, owner-only regular file (mode 0600).');
-            return;
-        }
-        local $/;
-        my $json = <$file>;
-        unless (defined $json && close($file))
-        {
-            notice("cannot read token file: $!");
-            return;
-        }
-        my $data = eval { decode_json($json) };
-        unless (ref($data) eq 'HASH'
-            && token_value($data->{access_token}) && token_value($data->{refresh_token})
-            && defined $data->{client_id} && !ref($data->{client_id})
-            && $data->{client_id} =~ /\A[0-9a-fA-F]{32}\z/
-            && defined $data->{expires_at} && !ref($data->{expires_at})
-            && $data->{expires_at} =~ /\A[0-9]+\z/
-            && valid_scope($data->{scope}))
-        {
-            notice('invalid saved tokens; authorize again with /spotify auth <client_id>.');
-            return;
-        }
-        $tokens = $data;
+        notice("cannot read token file: $!");
+        return;
     }
+    my $data = eval { decode_json($json) };
+    unless (ref($data) eq 'HASH'
+        && token_value($data->{access_token}) && token_value($data->{refresh_token})
+        && defined $data->{client_id} && !ref($data->{client_id})
+        && $data->{client_id} =~ /\A[0-9a-fA-F]{32}\z/
+        && defined $data->{expires_at} && !ref($data->{expires_at})
+        && $data->{expires_at} =~ /\A[0-9]+\z/
+        && valid_scope($data->{scope}))
+    {
+        notice('invalid saved tokens; authorize again with /spotify auth <client_id>.');
+        return;
+    }
+    $tokens = $data;
 }
 
 sub random_string
