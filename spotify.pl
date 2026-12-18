@@ -4,7 +4,7 @@
 use strict;
 use warnings;
 use utf8;
-use vars qw($VERSION %IRSSI);
+our ($VERSION, %IRSSI);
 use Irssi;
 use LWP::UserAgent;
 use JSON::PP qw(decode_json encode_json);
