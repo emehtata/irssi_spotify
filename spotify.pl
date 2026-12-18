@@ -650,6 +650,11 @@ Irssi::settings_add_str('spotify', 'spotify_proxy', '');
 # Apply /set spotify_interval right away.
 Irssi::signal_add('setup changed', 'restart_timer');
 load_tokens();
+for my $name ('np', 'nplink')
+{
+    notice("another script already provides /$name; unload it or both will run.")
+        if grep { $_->{cmd} eq $name } Irssi::commands();
+}
 Irssi::command_bind('spotify', 'cmd_spotify');
 Irssi::command_bind('np', 'cmd_np');
 Irssi::command_bind('nplink', 'cmd_nplink');

@@ -21,7 +21,7 @@ BEGIN
     *CORE::GLOBAL::time = sub () { $main::clock };
 
     package Irssi;
-    our ($dir, @printed, @commands, @channels, %bindings, %timers, %settings, %signals);
+    our (@bound_before, $dir, @printed, @commands, @channels, %bindings, %timers, %settings, %signals);
     our $timer_id = 0;
     sub import {}
     sub get_irssi_dir { $dir }
@@ -34,6 +34,7 @@ BEGIN
     sub command_bind { $bindings{$_[0]} = $_[1] }
     sub active_win { bless {}, 'TestWindow' }
     sub channels { @channels }
+    sub commands { map { { cmd => $_ } } @bound_before }
     sub timeout_add { $timers{++$timer_id} = [@_]; return $timer_id }
     sub timeout_remove { delete $timers{$_[0]} }
     sub settings_add_int { $settings{$_[1]} //= $_[2] }
@@ -53,6 +54,7 @@ BEGIN
 }
 
 $Irssi::dir = tempdir(CLEANUP => 1);
+@Irssi::bound_before = ('np');
 our (@responses, @requests, @proxies);
 {
     no warnings 'redefine';
@@ -137,6 +139,8 @@ sub saved_tokens
 }
 
 is($Irssi::bindings{np}, 'cmd_np', 'np bound');
+ok((grep { /another script already provides \/np;/ } @Irssi::printed), 'existing /np reported at load');
+ok(!(grep { /provides \/nplink/ } @Irssi::printed), 'free command not reported');
 reset_io();
 cmd_np('');
 like($Irssi::printed[0], qr/authorize first/, 'unauthorized account reported locally');
