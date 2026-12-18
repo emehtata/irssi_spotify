@@ -467,7 +467,7 @@ sub spotify_get
     my @parts = (join(', ', @artists), $item->{name});
     for (@parts)
     {
-        s/[\x00-\x1f\x7f]/ /g;
+        s/[\x00-\x1f\x7f-\x9f\x{2028}\x{2029}]/ /g;
         s/[#\-%&\$*+<>()]//g;
         s/^\s+|\s+$//g;
         unless (/\S/)

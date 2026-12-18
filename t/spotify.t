@@ -218,6 +218,11 @@ cmd_np('');
 is($Irssi::commands[0], '/me np: ac/dc  , other - song live  100',
     'multiple artists, legacy punctuation cleanup, no IRC controls');
 
+reset_io();
+@responses = (playing("A\x{2028}B", "X\x{85}Y\x{2029}Z"));
+cmd_np('');
+is($Irssi::commands[0], '/me np: a b - x y z', 'Unicode line breaks cannot split the IRC line');
+
 for my $case (
     ['no playback', HTTP::Response->new(204, 'No Content')],
     ['paused', playing('A', 'Song', is_playing => JSON::PP::false)],
