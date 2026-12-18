@@ -16,7 +16,7 @@ use File::Temp qw(tempfile);
 
 $VERSION = '1.2.0';
 %IRSSI = (
-    authors     => 'Niko Runtti, GitHub Copilot',
+    authors     => 'Niko Runtti, Esa Mehtätalo, GitHub Copilot',
     name        => 'Spotify now playing',
     description => 'Announces Spotify playback using OAuth PKCE',
     license     => 'LicenseRef-OpAiGenerated',
