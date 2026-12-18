@@ -4,7 +4,7 @@
 use strict;
 use warnings;
 use utf8;
-use vars qw($VERSION %IRSSI);
+our ($VERSION, %IRSSI);
 use Irssi;
 use LWP::UserAgent;
 use JSON::PP qw(decode_json encode_json);
@@ -14,14 +14,14 @@ use MIME::Base64 qw(encode_base64);
 use Fcntl qw(O_RDONLY O_NOFOLLOW S_ISREG S_ISDIR);
 use File::Temp qw(tempfile);
 
-$VERSION = '1.0.1';
+$VERSION = '1.1.0';
 %IRSSI = (
     authors     => 'Niko Runtti, GitHub Copilot',
     name        => 'Spotify now playing',
     description => 'Announces Spotify playback using OAuth PKCE',
     license     => 'LicenseRef-OpAiGenerated',
-    changed     => '2026-12-14',
-    commands    => 'spotify np',
+    changed     => '2026-12-18',
+    commands    => 'spotify np nplink',
 );
 
 my $redirect_uri = 'http://127.0.0.1:8888/callback';
@@ -58,6 +58,7 @@ sub show_help
 /spotify proxy <host> <port>    Set an HTTP proxy
 /spotify proxy off              Disable the proxy
 /np                            Announce the current Spotify song
+/nplink                        Announce the current song with its Spotify link
 Paused playback, ads, and unavailable tracks are not announced.");
 }
 
@@ -69,6 +70,12 @@ sub text_value
 sub token_value
 {
     return defined $_[0] && !ref($_[0]) && $_[0] =~ /\A[\x21-\x7e]+\z/;
+}
+
+sub valid_scope
+{
+    return text_value($_[0])
+        && $_[0] =~ /(?:\A| )user-read-(?:currently-playing|playback-state)(?: |\z)/;
 }
 
 sub private_directory
@@ -137,69 +144,50 @@ sub load_tokens
     return unless -e $token_dir || -l $token_dir;
     return unless private_directory();
     return unless -e $token_file || -l $token_file;
-    unless (sysopen(my $file, $token_file, O_RDONLY | O_NOFOLLOW))
+    sysopen(my $file, $token_file, O_RDONLY | O_NOFOLLOW)
+        or do { notice("cannot open token file: $!"); return };
+    my @stat = stat $file;
+    unless (@stat && S_ISREG($stat[2]) && $stat[4] == $<
+        && ($stat[2] & 077) == 0 && $stat[7] <= 65536)
     {
-        notice("cannot open token file: $!");
+        close $file;
+        notice('token file must be a private, owner-only regular file (mode 0600).');
         return;
     }
-    else
+    local $/;
+    my $json = <$file>;
+    unless (defined $json && close($file))
     {
-        my @stat = stat $file;
-        unless (@stat && S_ISREG($stat[2]) && $stat[4] == $<
-            && ($stat[2] & 077) == 0 && $stat[7] <= 65536)
-        {
-            close $file;
-            notice('token file must be a private, owner-only regular file (mode 0600).');
-            return;
-        }
-        local $/;
-        my $json = <$file>;
-        unless (defined $json && close($file))
-        {
-            notice("cannot read token file: $!");
-            return;
-        }
-        my $data = eval { decode_json($json) };
-        unless (ref($data) eq 'HASH'
-            && token_value($data->{access_token}) && token_value($data->{refresh_token})
-            && defined $data->{client_id} && !ref($data->{client_id})
-            && $data->{client_id} =~ /\A[0-9a-fA-F]{32}\z/
-            && defined $data->{expires_at} && !ref($data->{expires_at})
-            && $data->{expires_at} =~ /\A[0-9]+\z/
-            && text_value($data->{scope})
-            && $data->{scope} =~ /(?:\A| )user-read-(?:currently-playing|playback-state)(?: |\z)/)
-        {
-            notice('invalid saved tokens; authorize again with /spotify auth <client_id>.');
-            return;
-        }
-        $tokens = $data;
+        notice("cannot read token file: $!");
+        return;
     }
+    my $data = eval { decode_json($json) };
+    unless (ref($data) eq 'HASH'
+        && token_value($data->{access_token}) && token_value($data->{refresh_token})
+        && defined $data->{client_id} && !ref($data->{client_id})
+        && $data->{client_id} =~ /\A[0-9a-fA-F]{32}\z/
+        && defined $data->{expires_at} && !ref($data->{expires_at})
+        && $data->{expires_at} =~ /\A[0-9]+\z/
+        && valid_scope($data->{scope}))
+    {
+        notice('invalid saved tokens; authorize again with /spotify auth <client_id>.');
+        return;
+    }
+    $tokens = $data;
 }
 
 sub random_string
 {
-    unless (open(my $file, '<:raw', '/dev/urandom'))
+    open(my $file, '<:raw', '/dev/urandom')
+        or do { notice("cannot open secure random source: $!"); return };
+    my $read = read($file, my $bytes, 48);
+    close $file;
+    unless (defined $read && $read == 48)
     {
-        notice("cannot open secure random source: $!");
+        notice('cannot read secure random source.');
         return;
     }
-    else
-    {
-        my $bytes = '';
-        while (length($bytes) < 48)
-        {
-            my $read = read($file, my $chunk, 48 - length($bytes));
-            unless (defined $read && $read > 0)
-            {
-                close $file;
-                notice('cannot read secure random source.');
-                return;
-            }
-            $bytes .= $chunk;
-        }
-        close $file;
-        return base64url($bytes);
-    }
+    return base64url($bytes);
 }
 
 sub base64url
@@ -274,8 +262,7 @@ sub request_tokens
     my $refresh = exists $data->{refresh_token}
         ? $data->{refresh_token} : $previous_refresh;
     my $scope = exists $data->{scope} ? $data->{scope} : $previous_scope;
-    unless (token_value($refresh) && text_value($scope)
-        && $scope =~ /(?:\A| )user-read-(?:currently-playing|playback-state)(?: |\z)/)
+    unless (token_value($refresh) && valid_scope($scope))
     {
         notice('authorization response lacks a refresh token or playback scope; authorize again.');
         return;
@@ -475,7 +462,11 @@ sub spotify_get
     }
     my $song = join ' - ', @parts;
     $song =~ tr/A-Z/a-z/;
-    return $song;
+    my $urls = $item->{external_urls};
+    my $link = ref($urls) eq 'HASH' && defined $urls->{spotify} && !ref($urls->{spotify})
+        && $urls->{spotify} =~ m{\Ahttps://open\.spotify\.com/track/[A-Za-z0-9]+\z}
+        ? $urls->{spotify} : undef;
+    return ($song, $link);
 }
 
 sub restart_timer
@@ -499,14 +490,32 @@ sub cmd_np
         notice('/np takes no username; it uses the authorized Spotify account.');
         return;
     }
-    my $track = spotify_get();
+    my ($track) = spotify_get();
     Irssi::active_win()->command("/me np: $track") if defined $track;
+}
+
+sub cmd_nplink
+{
+    my ($argv) = @_;
+    if ($argv =~ /\S/)
+    {
+        notice('/nplink takes no arguments.');
+        return;
+    }
+    my ($track, $link) = spotify_get();
+    return unless defined $track;
+    unless (defined $link)
+    {
+        notice('no Spotify link available for this track.');
+        return;
+    }
+    Irssi::active_win()->command("/me np: $track $link");
 }
 
 sub spotify_poll
 {
     return unless $polling;
-    my $track = spotify_get();
+    my ($track) = spotify_get();
     return unless defined $track;
     return if defined $cached && $cached eq $track;
     if (@channels)
@@ -561,21 +570,12 @@ sub cmd_spotify
         $polling = 0;
         undef $cached;
         restart_timer();
-        if ($command eq 'logout')
-        {
-            undef $tokens;
-            undef $pending;
-            unless (delete_tokens())
-            {
-                notice('authorization cleared in memory, but local token deletion failed.');
-                return;
-            }
-            notice('local authorization cleared; revoke app access in Spotify to invalidate tokens.');
-        }
-        else
-        {
-            notice('polling stopped.');
-        }
+        return notice('polling stopped.') if $command eq 'stop';
+        undef $tokens;
+        undef $pending;
+        notice(delete_tokens()
+            ? 'local authorization cleared; revoke app access in Spotify to invalidate tokens.'
+            : 'authorization cleared in memory, but local token deletion failed.');
     }
     elsif ($command eq 'timeout' && @arg == 1 && $arg[0] =~ /\A[0-9]+\z/)
     {
@@ -629,4 +629,5 @@ sub cmd_spotify
 load_tokens();
 Irssi::command_bind('spotify', 'cmd_spotify');
 Irssi::command_bind('np', 'cmd_np');
+Irssi::command_bind('nplink', 'cmd_nplink');
 notice("now playing script v$VERSION loaded; /spotify help for help.");
