@@ -547,21 +547,12 @@ sub cmd_spotify
         $polling = 0;
         undef $cached;
         restart_timer();
-        if ($command eq 'logout')
-        {
-            undef $tokens;
-            undef $pending;
-            unless (delete_tokens())
-            {
-                notice('authorization cleared in memory, but local token deletion failed.');
-                return;
-            }
-            notice('local authorization cleared; revoke app access in Spotify to invalidate tokens.');
-        }
-        else
-        {
-            notice('polling stopped.');
-        }
+        return notice('polling stopped.') if $command eq 'stop';
+        undef $tokens;
+        undef $pending;
+        notice(delete_tokens()
+            ? 'local authorization cleared; revoke app access in Spotify to invalidate tokens.'
+            : 'authorization cleared in memory, but local token deletion failed.');
     }
     elsif ($command eq 'timeout' && @arg == 1 && $arg[0] =~ /\A[0-9]+\z/)
     {
