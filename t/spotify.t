@@ -187,6 +187,23 @@ is($requests[0][2]{Authorization}, 'Bearer fake-access', 'Bearer authorization h
 is_deeply(\@Irssi::commands, ['/me np: björk - jóga'], 'old format with Unicode');
 
 reset_io();
+is($Irssi::bindings{nplink}, 'cmd_nplink', 'nplink bound');
+@responses = (playing('A', 'Linked', item => { type => 'track', name => 'Linked',
+    artists => [{ name => 'A' }],
+    external_urls => { spotify => 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC' } }));
+cmd_nplink('');
+is_deeply(\@Irssi::commands,
+    ['/me np: a - linked https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC'],
+    'nplink announces track with link');
+reset_io();
+@responses = (playing('A', 'Bad', item => { type => 'track', name => 'Bad',
+    artists => [{ name => 'A' }],
+    external_urls => { spotify => 'https://evil.example/track/x' } }));
+cmd_nplink('');
+is(scalar @Irssi::commands, 0, 'foreign link not announced');
+like($Irssi::printed[-1], qr/no Spotify link/, 'missing link reported locally');
+
+reset_io();
 @responses = (playing("AC/DC\r\n", 'Song (Live) & 100%',
     item => { type => 'track', name => 'Song (Live) & 100%',
         artists => [{ name => "AC/DC\r\n" }, { name => 'OTHER' }] }));

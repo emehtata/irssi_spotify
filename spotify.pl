@@ -21,7 +21,7 @@ $VERSION = '1.0.1';
     description => 'Announces Spotify playback using OAuth PKCE',
     license     => 'LicenseRef-OpAiGenerated',
     changed     => '2026-12-14',
-    commands    => 'spotify np',
+    commands    => 'spotify np nplink',
 );
 
 my $redirect_uri = 'http://127.0.0.1:8888/callback';
@@ -58,6 +58,7 @@ sub show_help
 /spotify proxy <host> <port>    Set an HTTP proxy
 /spotify proxy off              Disable the proxy
 /np                            Announce the current Spotify song
+/nplink                        Announce the current song with its Spotify link
 Paused playback, ads, and unavailable tracks are not announced.");
 }
 
@@ -461,7 +462,11 @@ sub spotify_get
     }
     my $song = join ' - ', @parts;
     $song =~ tr/A-Z/a-z/;
-    return $song;
+    my $urls = $item->{external_urls};
+    my $link = ref($urls) eq 'HASH' && defined $urls->{spotify} && !ref($urls->{spotify})
+        && $urls->{spotify} =~ m{\Ahttps://open\.spotify\.com/track/[A-Za-z0-9]+\z}
+        ? $urls->{spotify} : undef;
+    return ($song, $link);
 }
 
 sub restart_timer
@@ -485,14 +490,32 @@ sub cmd_np
         notice('/np takes no username; it uses the authorized Spotify account.');
         return;
     }
-    my $track = spotify_get();
+    my ($track) = spotify_get();
     Irssi::active_win()->command("/me np: $track") if defined $track;
+}
+
+sub cmd_nplink
+{
+    my ($argv) = @_;
+    if ($argv =~ /\S/)
+    {
+        notice('/nplink takes no arguments.');
+        return;
+    }
+    my ($track, $link) = spotify_get();
+    return unless defined $track;
+    unless (defined $link)
+    {
+        notice('no Spotify link available for this track.');
+        return;
+    }
+    Irssi::active_win()->command("/me np: $track $link");
 }
 
 sub spotify_poll
 {
     return unless $polling;
-    my $track = spotify_get();
+    my ($track) = spotify_get();
     return unless defined $track;
     return if defined $cached && $cached eq $track;
     if (@channels)
@@ -606,4 +629,5 @@ sub cmd_spotify
 load_tokens();
 Irssi::command_bind('spotify', 'cmd_spotify');
 Irssi::command_bind('np', 'cmd_np');
+Irssi::command_bind('nplink', 'cmd_nplink');
 notice("now playing script v$VERSION loaded; /spotify help for help.");

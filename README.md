@@ -62,7 +62,7 @@ The ListenBrainz repository and script are not modified by this version.
    full URL from the address bar, including `code` and `state`.
 6. Within ten minutes, in the same loaded Irssi script, run
    `/spotify callback <full_url>`. Do not put quotes around the URL.
-7. Start music in Spotify, then use `/np`.
+7. Start music in Spotify, then use `/np`, or `/nplink` to include the song's Spotify link.
 
 The browser can be on a different computer from Irssi: only the copied redirect
 URL is needed. Do not share that URL or paste it into an IRC message. It contains
