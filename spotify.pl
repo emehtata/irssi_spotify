@@ -71,6 +71,12 @@ sub token_value
     return defined $_[0] && !ref($_[0]) && $_[0] =~ /\A[\x21-\x7e]+\z/;
 }
 
+sub valid_scope
+{
+    return text_value($_[0])
+        && $_[0] =~ /(?:\A| )user-read-(?:currently-playing|playback-state)(?: |\z)/;
+}
+
 sub private_directory
 {
     my @stat = lstat $token_dir;
@@ -166,8 +172,7 @@ sub load_tokens
             && $data->{client_id} =~ /\A[0-9a-fA-F]{32}\z/
             && defined $data->{expires_at} && !ref($data->{expires_at})
             && $data->{expires_at} =~ /\A[0-9]+\z/
-            && text_value($data->{scope})
-            && $data->{scope} =~ /(?:\A| )user-read-(?:currently-playing|playback-state)(?: |\z)/)
+            && valid_scope($data->{scope}))
         {
             notice('invalid saved tokens; authorize again with /spotify auth <client_id>.');
             return;
@@ -274,8 +279,7 @@ sub request_tokens
     my $refresh = exists $data->{refresh_token}
         ? $data->{refresh_token} : $previous_refresh;
     my $scope = exists $data->{scope} ? $data->{scope} : $previous_scope;
-    unless (token_value($refresh) && text_value($scope)
-        && $scope =~ /(?:\A| )user-read-(?:currently-playing|playback-state)(?: |\z)/)
+    unless (token_value($refresh) && valid_scope($scope))
     {
         notice('authorization response lacks a refresh token or playback scope; authorize again.');
         return;
