@@ -21,7 +21,7 @@ BEGIN
     *CORE::GLOBAL::time = sub () { $main::clock };
 
     package Irssi;
-    our ($dir, @printed, @commands, @channels, %bindings, %timers);
+    our ($dir, @printed, @commands, @channels, %bindings, %timers, %settings, %signals);
     our $timer_id = 0;
     sub import {}
     sub get_irssi_dir { $dir }
@@ -36,6 +36,13 @@ BEGIN
     sub channels { @channels }
     sub timeout_add { $timers{++$timer_id} = [@_]; return $timer_id }
     sub timeout_remove { delete $timers{$_[0]} }
+    sub settings_add_int { $settings{$_[1]} //= $_[2] }
+    sub settings_add_str { $settings{$_[1]} //= $_[2] }
+    sub settings_get_int { $settings{$_[0]} }
+    sub settings_get_str { $settings{$_[0]} }
+    sub settings_set_int { $settings{$_[0]} = $_[1] }
+    sub settings_set_str { $settings{$_[0]} = $_[1] }
+    sub signal_add { $signals{$_[0]} = $_[1] }
     $INC{'Irssi.pm'} = __FILE__;
 
     package TestWindow;
@@ -284,6 +291,9 @@ cmd_spotify('timeout -1');
 is($Irssi::timers{$Irssi::timer_id}[0], 10000, 'invalid interval preserves timer');
 cmd_spotify('timeout 0');
 is(scalar keys %Irssi::timers, 0, 'zero disables timer');
+$Irssi::settings{spotify_interval} = 30;
+main->can($Irssi::signals{'setup changed'})->();
+is($Irssi::timers{$Irssi::timer_id}[0], 30000, '/set spotify_interval applies immediately');
 cmd_spotify('stop');
 reset_io();
 spotify_poll();
@@ -301,6 +311,7 @@ reset_io();
 spotify_poll();
 is_deeply(\@Irssi::commands, ['#music.extra:/me np: a - channels'],
     'exact channel deletion and channel-targeted announcement');
+is($Irssi::settings{spotify_channels}, '#music.extra', 'channels stored as setting');
 @Irssi::channels = ();
 reset_io();
 @responses = (playing('A', 'Unjoined'), playing('A', 'Unjoined'));
@@ -321,6 +332,13 @@ my $proxy_count = scalar @proxies;
 @responses = (playing('A', 'No Proxy'));
 cmd_np('');
 is(scalar @proxies, $proxy_count, 'proxy off disables configuration');
+is($Irssi::settings{spotify_proxy}, '', 'proxy setting cleared');
+reset_io();
+$Irssi::settings{spotify_proxy} = 'bad/proxy';
+cmd_np('');
+is(scalar @requests, 0, 'invalid proxy setting never falls back to direct connection');
+like($Irssi::printed[-1], qr/invalid spotify_proxy/, 'invalid proxy reported');
+$Irssi::settings{spotify_proxy} = '';
 
 reset_io();
 @responses = (HTTP::Response->new(429, 'Too Many Requests', ['Retry-After' => 20]));

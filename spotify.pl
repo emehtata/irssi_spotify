@@ -29,12 +29,9 @@ my $token_dir = Irssi::get_irssi_dir() . '/spotify';
 my $token_file = "$token_dir/tokens.json";
 my $tokens;
 my $pending;
-my $timeout_seconds = 120;
 my $timeout_flag;
 my $polling = 0;
 my $cached;
-my @channels;
-my $proxy_str = '';
 my %retry_after;
 
 sub notice
@@ -59,6 +56,7 @@ sub show_help
 /spotify proxy off              Disable the proxy
 /np                            Announce the current Spotify song
 /nplink                        Announce the current song with its Spotify link
+Settings are saved with /save: spotify_interval, spotify_channels, spotify_proxy.
 Paused playback, ads, and unavailable tracks are not announced.");
 }
 
@@ -77,6 +75,14 @@ sub valid_scope
     return text_value($_[0])
         && $_[0] =~ /(?:\A| )user-read-(?:currently-playing|playback-state)(?: |\z)/;
 }
+
+sub valid_proxy
+{
+    return $_[0] =~ /\A[^\/\s]+:([0-9]+)\z/ && $1 > 0 && $1 <= 65535;
+}
+
+sub interval { Irssi::settings_get_int('spotify_interval') }
+sub announce_channels { split ' ', Irssi::settings_get_str('spotify_channels') }
 
 sub private_directory
 {
@@ -202,7 +208,15 @@ sub agent
 {
     my $agent = LWP::UserAgent->new(
         agent => "spotify-irssi/$VERSION", timeout => 15, max_redirect => 0);
-    $agent->proxy(['http', 'https'] => "http://$proxy_str") if $proxy_str ne '';
+    my $proxy = Irssi::settings_get_str('spotify_proxy');
+    return $agent if $proxy eq '';
+    unless (valid_proxy($proxy))
+    {
+        # Never fall back to a direct connection when a proxy was requested.
+        notice('invalid spotify_proxy setting; use host:port, or empty to disable.');
+        return;
+    }
+    $agent->proxy(['http', 'https'] => "http://$proxy");
     return $agent;
 }
 
@@ -232,7 +246,8 @@ sub request_tokens
 {
     my ($form, $previous_refresh, $previous_scope) = @_;
     return unless rate_ready('authorization');
-    my $response = agent()->post('https://accounts.spotify.com/api/token', $form);
+    my $agent = agent() or return;
+    my $response = $agent->post('https://accounts.spotify.com/api/token', $form);
     record_rate_limit($response, 'authorization');
     my $data = eval { decode_json($response->content) };
     unless ($response->is_success)
@@ -387,10 +402,11 @@ sub spotify_get
     {
         return unless refresh_tokens();
     }
+    my $agent = agent() or return;
     my $response;
     for my $attempt (0 .. 1)
     {
-        $response = agent()->get('https://api.spotify.com/v1/me/player/currently-playing',
+        $response = $agent->get('https://api.spotify.com/v1/me/player/currently-playing',
             Authorization => "Bearer $tokens->{access_token}", Accept => 'application/json');
         last unless $response->code == 401 && $attempt == 0;
         return unless refresh_tokens();
@@ -476,9 +492,9 @@ sub restart_timer
         Irssi::timeout_remove($timeout_flag);
         undef $timeout_flag;
     }
-    if ($polling && $timeout_seconds > 0)
+    if ($polling && interval() > 0)
     {
-        $timeout_flag = Irssi::timeout_add($timeout_seconds * 1000, 'spotify_poll', '');
+        $timeout_flag = Irssi::timeout_add(interval() * 1000, 'spotify_poll', '');
     }
 }
 
@@ -518,6 +534,7 @@ sub spotify_poll
     my ($track) = spotify_get();
     return unless defined $track;
     return if defined $cached && $cached eq $track;
+    my @channels = announce_channels();
     if (@channels)
     {
         my $sent = 0;
@@ -563,7 +580,7 @@ sub cmd_spotify
         $polling = 1;
         undef $cached;
         restart_timer();
-        notice("polling started (interval: $timeout_seconds seconds; 0 = disabled).");
+        notice('polling started (interval: ' . interval() . ' seconds; 0 = disabled).');
     }
     elsif (($command eq 'stop' || $command eq 'logout') && !@arg)
     {
@@ -579,13 +596,14 @@ sub cmd_spotify
     }
     elsif ($command eq 'timeout' && @arg == 1 && $arg[0] =~ /\A[0-9]+\z/)
     {
-        $timeout_seconds = $arg[0];
+        Irssi::settings_set_int('spotify_interval', $arg[0]);
         restart_timer();
-        notice("polling interval: $timeout_seconds seconds (0 = disabled).");
+        notice("polling interval: $arg[0] seconds (0 = disabled).");
     }
     elsif ($command eq 'channel')
     {
         my $action = shift(@arg) // '';
+        my @channels = announce_channels();
         if ($action eq 'list' && !@arg)
         {
             notice('announcement channels: ' . (@channels ? join(' ', @channels) : 'none specified'));
@@ -601,6 +619,7 @@ sub cmd_spotify
             {
                 @channels = grep { $_ ne $channel } @channels;
             }
+            Irssi::settings_set_str('spotify_channels', join(' ', @channels));
             notice("channel $action: $channel");
         }
         else
@@ -610,14 +629,13 @@ sub cmd_spotify
     }
     elsif ($command eq 'proxy' && @arg == 1 && $arg[0] eq 'off')
     {
-        $proxy_str = '';
+        Irssi::settings_set_str('spotify_proxy', '');
         notice('HTTP proxy disabled.');
     }
-    elsif ($command eq 'proxy' && @arg == 2 && $arg[0] !~ m{[/\s]}
-        && $arg[1] =~ /\A[0-9]+\z/ && $arg[1] > 0 && $arg[1] <= 65535)
+    elsif ($command eq 'proxy' && @arg == 2 && valid_proxy("$arg[0]:$arg[1]"))
     {
-        $proxy_str = "$arg[0]:$arg[1]";
-        notice("HTTP proxy set to http://$proxy_str");
+        Irssi::settings_set_str('spotify_proxy', "$arg[0]:$arg[1]");
+        notice("HTTP proxy set to http://$arg[0]:$arg[1]");
     }
     else
     {
@@ -626,6 +644,11 @@ sub cmd_spotify
     }
 }
 
+Irssi::settings_add_int('spotify', 'spotify_interval', 120);
+Irssi::settings_add_str('spotify', 'spotify_channels', '');
+Irssi::settings_add_str('spotify', 'spotify_proxy', '');
+# Apply /set spotify_interval right away.
+Irssi::signal_add('setup changed', 'restart_timer');
 load_tokens();
 Irssi::command_bind('spotify', 'cmd_spotify');
 Irssi::command_bind('np', 'cmd_np');

@@ -133,6 +133,11 @@ Optional HTTP proxy, used for both HTTPS OAuth and playback requests:
 /spotify proxy off
 ```
 
+Channels, interval and proxy are Irssi settings (`spotify_channels`,
+`spotify_interval`, `spotify_proxy`), so `/set` changes them too. Run `/save`
+to keep them after a restart. An invalid `spotify_proxy` blocks requests
+instead of connecting directly.
+
 Use `/spotify help` for commands. Requests are synchronous, like the original
 script; each request can pause Irssi for up to its 15-second timeout.
 HTTP 429 honors Spotify's `Retry-After` header without sleeping in Irssi.
