@@ -14,7 +14,7 @@ use MIME::Base64 qw(encode_base64);
 use Fcntl qw(O_RDONLY O_NOFOLLOW S_ISREG S_ISDIR);
 use File::Temp qw(tempfile);
 
-$VERSION = '1.1.0';
+$VERSION = '1.2.0';
 %IRSSI = (
     authors     => 'Niko Runtti, GitHub Copilot',
     name        => 'Spotify now playing',
