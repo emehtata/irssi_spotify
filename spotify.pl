@@ -183,28 +183,16 @@ sub load_tokens
 
 sub random_string
 {
-    unless (open(my $file, '<:raw', '/dev/urandom'))
+    open(my $file, '<:raw', '/dev/urandom')
+        or do { notice("cannot open secure random source: $!"); return };
+    my $read = read($file, my $bytes, 48);
+    close $file;
+    unless (defined $read && $read == 48)
     {
-        notice("cannot open secure random source: $!");
+        notice('cannot read secure random source.');
         return;
     }
-    else
-    {
-        my $bytes = '';
-        while (length($bytes) < 48)
-        {
-            my $read = read($file, my $chunk, 48 - length($bytes));
-            unless (defined $read && $read > 0)
-            {
-                close $file;
-                notice('cannot read secure random source.');
-                return;
-            }
-            $bytes .= $chunk;
-        }
-        close $file;
-        return base64url($bytes);
-    }
+    return base64url($bytes);
 }
 
 sub base64url
